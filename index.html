@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>منظومة الفحص الميداني الشاملة - SEC</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Cropper.js -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <!-- Tesseract OCR -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <!-- SheetJS (xlsx) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: { sec: { orange: '#F37021', green: '#00A859', dark: '#0F172A', blue: '#0284C7' } },
+                    fontFamily: { cairo: ['Cairo', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Cairo', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .cropper-view-box, .cropper-face { border-radius: 4px; outline: 2px solid #F37021 !important; }
+        .cropper-line, .cropper-point { background-color: #F37021 !important; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col p-3 md:p-6">
+
+    <!-- Header -->
+    <header class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-gradient-to-tr from-sec-orange to-amber-500 flex items-center justify-center text-white font-bold shadow-md shadow-orange-500/20">
+                <i class="fa-solid fa-bolt text-xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-sm md:text-base text-slate-900 leading-tight">الشركة السعودية للكهرباء (SEC)</h1>
+                <p class="text-[11px] text-slate-500 font-semibold">منظومة الفحص الميداني الشاملة (العداد + محول التيار CT + شاشات 1.8.0 و 2.8.0)</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <input type="file" id="excelDbInput" accept=".xlsx, .xls, .csv" class="hidden" onchange="handleExcelDbUpload(event)">
+            <button type="button" onclick="document.getElementById('excelDbInput').click()" class="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition">
+                <i class="fa-solid fa-file-excel text-emerald-600 text-sm"></i>
+                <span id="excelDbStatus">رفع شيت النظام (.xlsx)</span>
+            </button>
+
+            <button type="button" onclick="exportFinalReport()" class="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow transition">
+                <i class="fa-solid fa-file-export text-sec-orange text-sm"></i>
+                <span>تصدير إكسيل</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-5">
+        
+        <!-- Left: Form Controls -->
+        <div class="lg:col-span-6 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+            
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-sec-orange"></span>
+                    <h2 class="font-bold text-slate-800 text-sm">تسجيل حالة فحص ميداني متكاملة</h2>
+                </div>
+                <span class="text-[10px] bg-emerald-100 text-emerald-800 font-mono font-bold px-2 py-0.5 rounded">3 مسارات مستقلة</span>
+            </div>
+
+            <!-- Installation Number -->
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">
+                    <i class="fa-solid fa-hashtag text-sec-orange me-1"></i> رقم الحساب / التجهيز (Installation Number)
+                </label>
+                <input type="text" id="inputAccountNo" oninput="autoCheckAccount()" placeholder="أدخل رقم الـ Installation لمطابقته بالشيت" 
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sec-orange/20 focus:border-sec-orange outline-none text-xs font-mono">
+            </div>
+
+            <!-- 1. مسار رقم العداد (16 خانة) -->
+            <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <i class="fa-solid fa-gauge-high text-sec-orange"></i>
+                        <span>1. مسار رقم العداد (16 خانة: 3 حروف + 2 سنة + 206 + 8 أرقام)</span>
+                    </span>
+                    <span id="badgeMeter" class="hidden text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">تم التعرف</span>
+                </div>
+
+                <input type="file" id="camMeter" accept="image/*" capture="environment" class="hidden" onchange="initImageCrop(event, 'meter')">
+                <input type="file" id="fileMeter" accept="image/*" class="hidden" onchange="initImageCrop(event, 'meter')">
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="document.getElementById('camMeter').click()" class="py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow">
+                        <i class="fa-solid fa-camera text-sec-orange"></i>
+                        <span>فتح الكاميرا</span>
+                    </button>
+                    <button type="button" onclick="document.getElementById('fileMeter').click()" class="py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-image text-slate-500"></i>
+                        <span>اختيار من المعرض</span>
+                    </button>
+                </div>
+
+                <div class="p-2.5 bg-slate-900 text-white rounded-xl text-xs font-mono text-center space-y-1">
+                    <span class="text-slate-400 text-[10px] block">رقم العداد المقروء (يُقرأ من الصورة أو يُعدّل يدوياً):</span>
+                    <input type="text" id="txtMeterSerial" placeholder="-- بانتظار التقاط وتحديد السيريال --"
+                           class="bg-transparent text-amber-300 font-bold text-center text-sm w-full outline-none tracking-wider font-mono border-b border-slate-700 focus:border-amber-400 pb-1">
+                </div>
+            </div>
+
+            <!-- 2. مسار محول التيار CT -->
+            <div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <i class="fa-solid fa-microchip text-sec-blue"></i>
+                        <span>2. مسار محول التيار CT (مطابقة السعات القياسية + الثانوي 5 A ثابت)</span>
+                    </span>
+                    <span id="badgeCt" class="hidden text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">تم الحساب</span>
+                </div>
+
+                <input type="file" id="camCt" accept="image/*" capture="environment" class="hidden" onchange="initImageCrop(event, 'ct')">
+                <input type="file" id="fileCt" accept="image/*" class="hidden" onchange="initImageCrop(event, 'ct')">
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="document.getElementById('camCt').click()" class="py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow">
+                        <i class="fa-solid fa-camera text-sec-blue"></i>
+                        <span>تصوير لوحة الـ CT</span>
+                    </button>
+                    <button type="button" onclick="document.getElementById('fileCt').click()" class="py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-image text-slate-500"></i>
+                        <span>اختيار من المعرض</span>
+                    </button>
+                </div>
+
+                <div class="p-2.5 bg-slate-900 text-white rounded-xl text-xs font-mono flex justify-around items-center gap-2">
+                    <div class="flex-1 text-center">
+                        <span class="text-slate-400 text-[10px] block mb-0.5">الابتدائي (Primary)</span>
+                        <input type="text" id="txtCtPrimary" oninput="manualRecalculateMf()" placeholder="مثال: 400 أو 1500" 
+                               class="bg-slate-800 border border-slate-700 rounded-lg p-1.5 text-sky-300 font-bold text-center text-sm w-full outline-none focus:border-sec-blue">
+                    </div>
+                    <div class="flex-1 text-center">
+                        <span class="text-slate-400 text-[10px] block mb-0.5">الثانوي (Secondary)</span>
+                        <input type="text" id="txtCtSecondary" value="5" readonly 
+                               class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-1.5 text-slate-300 font-bold text-center text-sm w-full outline-none cursor-not-allowed">
+                    </div>
+                    <div class="border-r border-slate-700 h-10"></div>
+                    <div class="flex-1 text-center">
+                        <span class="text-slate-400 text-[10px] block mb-0.5">معامل الضرب (MF)</span>
+                        <input type="text" id="txtCtMf" readonly placeholder="--"
+                               class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-1.5 text-emerald-400 font-bold text-center text-sm w-full outline-none cursor-not-allowed">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. مسار شاشات العداد (1.8.0 و 2.8.0) -->
+            <div class="border border-indigo-200 rounded-xl p-3.5 bg-indigo-50/40 space-y-3">
+                <div class="flex items-center justify-between border-b border-indigo-100 pb-2">
+                    <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                        <i class="fa-solid fa-solar-panel text-indigo-600"></i>
+                        <span>3. مسار شاشات الاستهلاك والتصدير (Import 1.8.0 / Export 2.8.0)</span>
+                    </span>
+                    <span id="txtExportRatioDisplay" class="text-xs font-bold text-indigo-700 font-mono bg-indigo-100 px-2 py-0.5 rounded">النسبة: 0.00 %</span>
+                </div>
+
+                <!-- 1.8.0 Screen -->
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold text-slate-700">شاشة الاستهلاك من الشبكة (1.8.0):</span>
+                        <span id="badgeImport" class="hidden text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">تمت القراءة</span>
+                    </div>
+                    
+                    <input type="file" id="camImport" accept="image/*" capture="environment" class="hidden" onchange="initImageCrop(event, 'import')">
+                    <input type="file" id="fileImport" accept="image/*" class="hidden" onchange="initImageCrop(event, 'import')">
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="document.getElementById('camImport').click()" class="py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-camera text-emerald-400"></i>
+                            <span>تصوير 1.8.0</span>
+                        </button>
+                        <button type="button" onclick="document.getElementById('fileImport').click()" class="py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-image text-slate-500"></i>
+                            <span>معرض 1.8.0</span>
+                        </button>
+                    </div>
+
+                    <input type="text" id="txtImportReading" oninput="calculateExportRatio()" placeholder="أدخل قراءة 1.8.0 أو التقط الصورة (kWh)" 
+                           class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-emerald-400 font-bold text-center text-xs outline-none font-mono">
+                </div>
+
+                <!-- 2.8.0 Screen -->
+                <div class="space-y-1.5 pt-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold text-slate-700">شاشة التصدير للشبكة (2.8.0):</span>
+                        <span id="badgeExport" class="hidden text-[9px] bg-sky-100 text-sky-800 font-bold px-1.5 py-0.5 rounded">تمت القراءة</span>
+                    </div>
+
+                    <input type="file" id="camExport" accept="image/*" capture="environment" class="hidden" onchange="initImageCrop(event, 'export')">
+                    <input type="file" id="fileExport" accept="image/*" class="hidden" onchange="initImageCrop(event, 'export')">
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="document.getElementById('camExport').click()" class="py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-camera text-sky-400"></i>
+                            <span>تصوير 2.8.0</span>
+                        </button>
+                        <button type="button" onclick="document.getElementById('fileExport').click()" class="py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-image text-slate-500"></i>
+                            <span>معرض 2.8.0</span>
+                        </button>
+                    </div>
+
+                    <input type="text" id="txtExportReading" oninput="calculateExportRatio()" placeholder="أدخل قراءة 2.8.0 أو التقط الصورة (kWh)" 
+                           class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sky-300 font-bold text-center text-xs outline-none font-mono">
+                </div>
+            </div>
+
+            <!-- Add Case Button -->
+            <button type="button" onclick="addCurrentCaseToTable()" class="w-full py-3 bg-sec-orange hover:bg-orange-600 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-2">
+                <i class="fa-solid fa-plus-circle"></i>
+                <span>مقارنة الحالة الشاملة وإضافتها للتقرير</span>
+            </button>
+        </div>
+
+        <!-- Right: DB Record Preview & Stats -->
+        <div class="lg:col-span-6 flex flex-col gap-4">
+            
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h3 class="font-bold text-xs text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-database text-sec-blue"></i>
+                        <span>بيانات الحساب في شيت النظام المرفوع</span>
+                    </h3>
+                    <span id="dbRecordBadge" class="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-bold">لم يتم رفع شيت بعد</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 text-xs font-mono">
+                    <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <span class="text-slate-400 block text-[10px] mb-0.5">رقم العداد المسجل بالنظام:</span>
+                        <b id="sysMeter" class="text-slate-800 text-xs">--</b>
+                    </div>
+                    <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <span class="text-slate-400 block text-[10px] mb-0.5">معامل الضرب المسجل بالنظام (m_F):</span>
+                        <b id="sysMf" class="text-emerald-700 text-xs">--</b>
+                    </div>
+                </div>
+
+                <div id="compareStatusCard" class="p-3 rounded-xl border text-xs flex items-center justify-between bg-slate-50 border-slate-200 text-slate-600">
+                    <div class="flex items-center gap-2">
+                        <i id="compareStatusIcon" class="fa-solid fa-info-circle text-slate-400 text-base"></i>
+                        <span id="compareStatusText" class="font-semibold">أدخل رقم الـ Installation لمعاينة المطابقة</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 text-center shadow-sm">
+                    <p class="text-[11px] font-semibold text-slate-500">إجمالي المفحوص</p>
+                    <b id="cntTotal" class="text-lg font-bold text-slate-800">0</b>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 text-center shadow-sm">
+                    <p class="text-[11px] font-semibold text-emerald-600">مطابق تماماً</p>
+                    <b id="cntMatched" class="text-lg font-bold text-emerald-600">0</b>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 text-center shadow-sm">
+                    <p class="text-[11px] font-semibold text-sky-600">يوجد تصدير / شمسية</p>
+                    <b id="cntExportActive" class="text-lg font-bold text-sky-600">0</b>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- Final Comprehensive Table -->
+    <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex-1 space-y-3">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-table-cells text-slate-700"></i>
+                <h3 class="font-bold text-slate-800 text-sm">تقرير الفحص الشامل (العداد + الـ CT + الاستهلاك والتصدير)</h3>
+            </div>
+            <span id="tableCountBadge" class="bg-slate-100 text-slate-700 text-xs font-bold px-2 py-0.5 rounded-full">0 حالات</span>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+                <thead class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <tr>
+                        <th class="p-2.5">Installation</th>
+                        <th class="p-2.5">عداد الصورة</th>
+                        <th class="p-2.5">عداد الشيت</th>
+                        <th class="p-2.5">تطابق العداد</th>
+                        <th class="p-2.5">Primary</th>
+                        <th class="p-2.5">معامل الضرب (MF)</th>
+                        <th class="p-2.5">معامل الشيت (m_F)</th>
+                        <th class="p-2.5">تطابق المعامل</th>
+                        <th class="p-2.5">استهلاك (1.8.0)</th>
+                        <th class="p-2.5">تصدير (2.8.0)</th>
+                        <th class="p-2.5">نسبة التصدير</th>
+                        <th class="p-2.5">حذف</th>
+                    </tr>
+                </thead>
+                <tbody id="finalTableBody" class="divide-y divide-slate-100 font-mono">
+                    <tr>
+                        <td colspan="12" class="p-6 text-center text-slate-400 font-sans">
+                            لا توجد حالات مضافة بعد. التقط الصور أو أدخل البيانات لإجراء الفحص والمقارنة.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Cropper Modal with Image Rotation Tools -->
+    <div id="cropModal" class="fixed inset-0 bg-slate-950/95 z-50 hidden flex flex-col justify-between p-3">
+        <div class="text-white flex items-center justify-between pb-2 border-b border-slate-800">
+            <div>
+                <h4 id="cropTitle" class="font-bold text-sm text-sec-orange">تحديد منطقة القص بالمستطيل</h4>
+                <p class="text-[11px] text-slate-300">اضبط زاوية دوران الصورة لجعل الأرقام أفقية ثم حدد بالمستطيل</p>
+            </div>
+            <button type="button" onclick="closeCropModal()" class="text-slate-300 hover:text-white p-2 text-xl">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <!-- أزرار التدوير المرن -->
+        <div class="flex items-center justify-center gap-2 py-1.5 bg-slate-900 border border-slate-800 rounded-xl my-1">
+            <span class="text-[11px] font-bold text-slate-300 ms-2">تدوير:</span>
+            <button type="button" onclick="rotateCropper(-90)" title="تدوير 90 درجة يسار" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1">
+                <i class="fa-solid fa-rotate-left text-sec-orange"></i> -90°
+            </button>
+            <button type="button" onclick="rotateCropper(-1)" title="ميل دقيق 1 درجة يسار" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold">
+                -1°
+            </button>
+            <button type="button" onclick="rotateCropper(1)" title="ميل دقيق 1 درجة يمين" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold">
+                +1°
+            </button>
+            <button type="button" onclick="rotateCropper(90)" title="تدوير 90 درجة يمين" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1">
+                +90° <i class="fa-solid fa-rotate-right text-sec-orange"></i>
+            </button>
+        </div>
+
+        <div class="relative flex-1 w-full flex items-center justify-center overflow-hidden my-1 bg-black rounded-xl border border-slate-800">
+            <img id="imageToCrop" class="max-w-full max-h-full block" src="">
+            <div id="loadingIndicator" class="hidden absolute inset-0 bg-black/85 flex flex-col items-center justify-center text-white space-y-2 z-30">
+                <div class="w-10 h-10 border-4 border-sec-orange border-t-transparent rounded-full animate-spin"></div>
+                <p class="text-xs font-bold">جاري التعرف على الصورة ومعالجتها...</p>
+            </div>
+        </div>
+
+        <div class="pt-2 flex justify-between items-center border-t border-slate-800">
+            <button type="button" onclick="closeCropModal()" class="px-4 py-2.5 bg-slate-800 text-white rounded-xl text-xs font-semibold">إلغاء</button>
+            <button type="button" onclick="confirmCropAndProcess()" class="px-6 py-2.5 bg-sec-orange hover:bg-orange-600 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
+                <i class="fa-solid fa-check"></i>
+                <span>تأكيد وقراءة المستطيل</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Core App Logic -->
+    <script>
+        let masterExcelData = {};
+        let finalizedCasesList = [];
+        let activeCropType = 'meter';
+        let cropperInstance = null;
+
+        const VALID_CT_RATIOS = [100, 200, 250, 300, 400, 500, 750, 800, 1000, 1500, 2000, 3000];
+
+        // دالة التدوير المرن للـ Cropper
+        function rotateCropper(degree) {
+            if (cropperInstance) {
+                cropperInstance.rotate(degree);
+            }
+        }
+
+        // 1. Excel Handling
+        function handleExcelDbUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+
+                    masterExcelData = {};
+                    let count = 0;
+
+                    for (let s = 0; s < workbook.SheetNames.length; s++) {
+                        const sheetName = workbook.SheetNames[s];
+                        const sheet = workbook.Sheets[sheetName];
+                        const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+                        if (!matrix || matrix.length === 0) continue;
+
+                        let accCol = -1, meterCol = -1, mfCol = -1;
+                        let headerRow = 0;
+
+                        for (let r = 0; r < Math.min(10, matrix.length); r++) {
+                            const row = matrix[r];
+                            for (let c = 0; c < row.length; c++) {
+                                const val = String(row[c]).toLowerCase().trim();
+                                if (val.includes("installation")) accCol = c;
+                                if (val.includes("meter")) meterCol = c;
+                                if (val.includes("m_f") || val.includes("mf")) mfCol = c;
+                            }
+                            if (accCol !== -1 && meterCol !== -1) {
+                                headerRow = r;
+                                break;
+                            }
+                        }
+
+                        if (accCol === -1) accCol = 0;
+                        if (meterCol === -1) meterCol = 1;
+                        if (mfCol === -1 && matrix[0].length >= 3) mfCol = 2;
+
+                        for (let r = headerRow + 1; r < matrix.length; r++) {
+                            const row = matrix[r];
+                            if (!row || row.length === 0) continue;
+
+                            let rawAcc = String(row[accCol] || "").trim();
+                            let rawMeter = String(row[meterCol] || "").trim();
+                            let rawMf = String(row[mfCol] !== undefined && row[mfCol] !== "" ? row[mfCol] : "1").trim();
+
+                            if (rawAcc.endsWith(".0")) rawAcc = rawAcc.slice(0, -2);
+                            if (rawMeter.endsWith(".0")) rawMeter = rawMeter.slice(0, -2);
+
+                            let parsedMfNum = parseFloat(rawMf);
+                            rawMf = !isNaN(parsedMfNum) ? parsedMfNum.toString() : "1";
+
+                            if (rawAcc !== "" && !rawAcc.toLowerCase().includes("installation")) {
+                                masterExcelData[rawAcc] = { meter: rawMeter, mf: rawMf };
+                                count++;
+                            }
+                        }
+
+                        if (count > 0) break;
+                    }
+
+                    if (count > 0) {
+                        document.getElementById('excelDbStatus').innerText = `تم رفع الشيت (${count} حساب)`;
+                        document.getElementById('dbRecordBadge').innerText = `قاعدة البيانات: ${count} حساب مسجل`;
+                        document.getElementById('dbRecordBadge').className = "text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold";
+                        alert(`تم استيراد ${count} حساب بنجاح.`);
+                        autoCheckAccount();
+                    } else {
+                        alert("لم يتم العثور على بيانات في ملف الإكسيل.");
+                    }
+                } catch (err) {
+                    alert("حدث خطأ أثناء قراءة ملف الإكسيل.");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            event.target.value = '';
+        }
+
+        function autoCheckAccount() {
+            const accInput = document.getElementById('inputAccountNo').value.trim();
+            const sysMeterElem = document.getElementById('sysMeter');
+            const sysMfElem = document.getElementById('sysMf');
+            const statusCard = document.getElementById('compareStatusCard');
+            const statusText = document.getElementById('compareStatusText');
+            const statusIcon = document.getElementById('compareStatusIcon');
+
+            if (!accInput) {
+                sysMeterElem.innerText = "--";
+                sysMfElem.innerText = "--";
+                statusCard.className = "p-3 rounded-xl border text-xs flex items-center justify-between bg-slate-50 border-slate-200 text-slate-600";
+                statusText.innerText = "أدخل رقم الـ Installation لمعاينة المطابقة";
+                statusIcon.className = "fa-solid fa-info-circle text-slate-400 text-base";
+                return;
+            }
+
+            const record = masterExcelData[accInput];
+            if (record) {
+                sysMeterElem.innerText = record.meter || "غير محدد";
+                sysMfElem.innerText = record.mf;
+                statusCard.className = "p-3 rounded-xl border text-xs flex items-center justify-between bg-blue-50 border-blue-200 text-blue-800";
+                statusText.innerText = `الحساب مسجل: العداد (${record.meter}) والمعامل (${record.mf})`;
+                statusIcon.className = "fa-solid fa-circle-check text-blue-600 text-base";
+            } else {
+                sysMeterElem.innerText = "غير مسجل بالشيت";
+                sysMfElem.innerText = "--";
+                statusCard.className = "p-3 rounded-xl border text-xs flex items-center justify-between bg-amber-50 border-amber-200 text-amber-800";
+                statusText.innerText = "رقم الـ Installation غير موجود في شيت النظام المرفوع.";
+                statusIcon.className = "fa-solid fa-triangle-exclamation text-amber-600 text-base";
+            }
+        }
+
+        // 2. Cropper Initiation (مع تفعيل التدوير الحر rotatable: true)
+        function initImageCrop(event, type) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            activeCropType = type;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const imgElement = document.getElementById('imageToCrop');
+                imgElement.src = e.target.result;
+                
+                if (type === 'meter') {
+                    document.getElementById('cropTitle').innerText = 'اسحب المستطيل فوق شريط السيريال (16 خانة) فقط';
+                } else if (type === 'ct') {
+                    document.getElementById('cropTitle').innerText = 'اضبط ميل لوحة الـ CT بأزرار التدوير ثم حدد الابتدائي Primary';
+                } else if (type === 'import') {
+                    document.getElementById('cropTitle').innerText = 'اسحب المستطيل فوق أرقام قراءة شاشة الاستهلاك (1.8.0)';
+                } else if (type === 'export') {
+                    document.getElementById('cropTitle').innerText = 'اسحب المستطيل فوق أرقام قراءة شاشة التصدير (2.8.0)';
+                }
+
+                document.getElementById('cropModal').classList.remove('hidden');
+
+                if (cropperInstance) {
+                    cropperInstance.destroy();
+                }
+
+                setTimeout(() => {
+                    cropperInstance = new Cropper(imgElement, {
+                        viewMode: 1,
+                        autoCropArea: (type === 'meter' ? 0.35 : 0.65),
+                        responsive: true,
+                        movable: true,
+                        zoomable: true,
+                        rotatable: true, // تفعيل التدوير بزاوية مرنة
+                        scalable: true,
+                        aspectRatio: NaN
+                    });
+                }, 100);
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        }
+
+        function closeCropModal() {
+            if (cropperInstance) {
+                cropperInstance.destroy();
+                cropperInstance = null;
+            }
+            document.getElementById('cropModal').classList.add('hidden');
+        }
+
+        async function confirmCropAndProcess() {
+            if (!cropperInstance) return;
+
+            document.getElementById('loadingIndicator').classList.remove('hidden');
+
+            const canvas = cropperInstance.getCroppedCanvas({
+                maxWidth: 2200,
+                maxHeight: 2200,
+                fillColor: '#fff',
+                imageSmoothingEnabled: true,
+                imageSmoothingQuality: 'high',
+            });
+
+            if (activeCropType === 'meter') {
+                const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                await processMeterPipeline(croppedDataUrl);
+            } else if (activeCropType === 'ct') {
+                const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                await processCTPipeline(croppedDataUrl);
+            } else if (activeCropType === 'import') {
+                await processScreenReadingDirect(canvas, 'txtImportReading', 'badgeImport');
+            } else if (activeCropType === 'export') {
+                await processScreenReadingDirect(canvas, 'txtExportReading', 'badgeExport');
+            }
+
+            document.getElementById('loadingIndicator').classList.add('hidden');
+            closeCropModal();
+        }
+
+        // ========================================================
+        // مسار 1: العداد (16 خانة)
+        // ========================================================
+        async function processMeterPipeline(dataUrl) {
+            try {
+                const { data: { text } } = await Tesseract.recognize(dataUrl, 'eng', {
+                    tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+                });
+
+                const parsedSerial = parseStrict16CharMeter(text);
+                document.getElementById('txtMeterSerial').value = parsedSerial;
+                document.getElementById('badgeMeter').classList.remove('hidden');
+            } catch (err) {
+                alert("تعذر قراءة رقم العداد، يمكنك كتابته يدوياً.");
+            }
+        }
+
+        function parseStrict16CharMeter(rawText) {
+            let cleaned = rawText.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+            const digitToLetter = { '0': 'O', '1': 'I', '2': 'Z', '3': 'E', '4': 'A', '5': 'S', '6': 'G', '7': 'T', '8': 'B', '9': 'P' };
+            const letterToDigit = { 'O': '0', 'Q': '0', 'D': '0', 'I': '1', 'L': '1', 'Z': '2', 'E': '3', 'A': '4', 'H': '4', 'S': '5', 'G': '6', 'T': '7', 'J': '7', 'B': '8', 'R': '8', 'P': '9' };
+
+            const toChar = (c) => (c >= '0' && c <= '9') ? (digitToLetter[c] || c) : c;
+            const toNum = (c) => (!(c >= '0' && c <= '9')) ? (letterToDigit[c] || '0') : c;
+
+            let numericMap = cleaned.split('').map(c => letterToDigit[c] || c).join('');
+            let pos = numericMap.indexOf("206");
+
+            if (pos !== -1 && pos >= 5) {
+                let start = pos - 5;
+                let seg = cleaned.substring(start, pos + 11);
+                if (seg.length >= 16) {
+                    let pre = seg.substring(0, 3).split('').map(toChar).join('');
+                    let yr = seg.substring(3, 5).split('').map(toNum).join('');
+                    let fixed = '206';
+                    let seq = seg.substring(8, 16).split('').map(toNum).join('');
+                    return `${pre}${yr}${fixed}${seq}`;
+                }
+            }
+
+            if (cleaned.length >= 16) {
+                let seg = cleaned.substring(0, 16);
+                let pre = seg.substring(0, 3).split('').map(toChar).join('');
+                let yr = seg.substring(3, 5).split('').map(toNum).join('');
+                let fixed = '206';
+                let seq = seg.substring(8, 16).split('').map(toNum).join('');
+                return `${pre}${yr}${fixed}${seq}`;
+            }
+
+            return cleaned;
+        }
+
+        // ========================================================
+        // مسار 2: محول التيار CT وحساب معامل الضرب
+        // ========================================================
+        async function processCTPipeline(dataUrl) {
+            try {
+                const { data: { text } } = await Tesseract.recognize(dataUrl, 'eng', {
+                    tessedit_char_whitelist: '0123456789/:-. '
+                });
+
+                const primaryVal = parseAndMatchStandardCT(text);
+                if (primaryVal) {
+                    document.getElementById('txtCtPrimary').value = primaryVal;
+                    manualRecalculateMf();
+                    document.getElementById('badgeCt').classList.remove('hidden');
+                }
+            } catch (err) {
+                alert("تعذر قراءة رقم المحول، يمكنك كتابته يدوياً.");
+            }
+        }
+
+        function parseAndMatchStandardCT(rawText) {
+            let text = rawText.replace(/[\s\r\n]+/g, ' ').trim();
+            text = text.replace(/[\/\\\|\:\-]/g, '/');
+
+            let extractedNumbers = [];
+
+            let matchSlash = text.match(/(\d{2,4})\s*\/\s*(\d{1,2})/);
+            if (matchSlash) {
+                extractedNumbers.push(parseInt(matchSlash[1], 10));
+            }
+
+            let allNumbers = text.match(/\b\d{2,4}\b/g);
+            if (allNumbers) {
+                allNumbers.forEach(n => extractedNumbers.push(parseInt(n, 10)));
+            }
+
+            if (extractedNumbers.length === 0) return "";
+
+            for (let num of extractedNumbers) {
+                if (VALID_CT_RATIOS.includes(num)) {
+                    return num.toString();
+                }
+            }
+
+            let rawCandidate = extractedNumbers[0];
+            let closestRatio = VALID_CT_RATIOS.reduce((prev, curr) => {
+                return (Math.abs(curr - rawCandidate) < Math.abs(prev - rawCandidate) ? curr : prev);
+            });
+
+            return closestRatio.toString();
+        }
+
+        function manualRecalculateMf() {
+            const priVal = document.getElementById('txtCtPrimary').value.trim();
+            const mfInput = document.getElementById('txtCtMf');
+
+            let priNum = parseFloat(priVal.match(/\d+/) ? priVal.match(/\d+/)[0] : 0);
+            const secNum = 5;
+
+            if (priNum > 0) {
+                const calculatedMf = priNum / secNum;
+                mfInput.value = Number.isInteger(calculatedMf) ? calculatedMf : calculatedMf.toFixed(2);
+            } else {
+                mfInput.value = "--";
+            }
+        }
+
+        // ========================================================
+        // مسار 3: قراءة الشاشات الرقمية 1.8.0 و 2.8.0
+        // ========================================================
+        async function processScreenReadingDirect(sourceCanvas, targetInputId, badgeId) {
+            try {
+                const rawUrl = sourceCanvas.toDataURL('image/jpeg', 0.95);
+                const { data: { text } } = await Tesseract.recognize(rawUrl, 'eng', {
+                    tessedit_char_whitelist: '0123456789'
+                });
+
+                let numbersOnly = text.replace(/[^0-9]/g, '');
+
+                if (numbersOnly.length > 0) {
+                    if (numbersOnly.length > 8) {
+                        numbersOnly = numbersOnly.slice(-8);
+                    }
+                    if (numbersOnly.length < 8) {
+                        numbersOnly = numbersOnly.padStart(8, '0');
+                    }
+
+                    const inputField = document.getElementById(targetInputId);
+                    inputField.value = numbersOnly;
+                    document.getElementById(badgeId).classList.remove('hidden');
+                    calculateExportRatio();
+                } else {
+                    alert("تعذر التقاط أرقام الشاشة تلقائياً، يمكنك كتابتها يدوياً في الخانة مباشرة.");
+                }
+            } catch (err) {
+                alert("حدث خطأ أثناء القراءة، يرجى كتابة الأرقام يدوياً.");
+            }
+        }
+
+        function calculateExportRatio() {
+            const impField = document.getElementById('txtImportReading');
+            const expField = document.getElementById('txtExportReading');
+            const display = document.getElementById('txtExportRatioDisplay');
+
+            const impVal = parseFloat(impField.value);
+            const expVal = parseFloat(expField.value);
+
+            if (!isNaN(impVal) && impVal > 0 && !isNaN(expVal)) {
+                const ratio = (expVal / impVal) * 100;
+                display.innerText = `النسبة: ${ratio.toFixed(2)} %`;
+            } else if (!isNaN(expVal) && expVal > 0 && (isNaN(impVal) || impVal === 0)) {
+                display.innerText = "النسبة: 100.00 %";
+            } else {
+                display.innerText = "النسبة: 0.00 %";
+            }
+        }
+
+        // ========================================================
+        // مقارنة وإضافة وتصدير
+        // ========================================================
+        function addCurrentCaseToTable() {
+            const acc = document.getElementById('inputAccountNo').value.trim() || `ACC-${Date.now().toString().slice(-4)}`;
+            const fieldMeter = document.getElementById('txtMeterSerial').value.trim() || "غير مسجل";
+            const fieldPrimary = document.getElementById('txtCtPrimary').value.trim() || "0";
+            const fieldMf = document.getElementById('txtCtMf').value.trim() || "--";
+            const importRead = document.getElementById('txtImportReading').value.trim() || "00000000";
+            const exportRead = document.getElementById('txtExportReading').value.trim() || "00000000";
+            const ratioStr = document.getElementById('txtExportRatioDisplay').innerText.replace('النسبة: ', '');
+
+            const sysRecord = masterExcelData[acc];
+            const sysMeter = sysRecord ? sysRecord.meter : "غير مسجل بالشيت";
+            const sysMf = sysRecord ? sysRecord.mf : "--";
+
+            let meterMatchStatus = "غير مطابق";
+            let mfMatchStatus = "غير مطابق";
+
+            if (sysRecord) {
+                if (sysMeter && fieldMeter && sysMeter.trim() === fieldMeter.trim()) {
+                    meterMatchStatus = "مطابق";
+                }
+                if (parseFloat(sysMf) === parseFloat(fieldMf)) {
+                    mfMatchStatus = "مطابق";
+                }
+            } else {
+                meterMatchStatus = "غير مسجل بالشيت";
+                mfMatchStatus = "غير مسجل بالشيت";
+            }
+
+            finalizedCasesList.push({
+                account: acc,
+                fieldMeter: fieldMeter,
+                sysMeter: sysMeter,
+                meterMatch: meterMatchStatus,
+                primary: fieldPrimary,
+                fieldMf: fieldMf,
+                sysMf: sysMf,
+                mfMatch: mfMatchStatus,
+                importReading: importRead,
+                exportReading: exportRead,
+                exportRatio: ratioStr
+            });
+
+            renderFinalTable();
+
+            document.getElementById('inputAccountNo').value = "";
+            document.getElementById('txtMeterSerial').value = "";
+            document.getElementById('txtCtPrimary').value = "";
+            document.getElementById('txtCtMf').value = "";
+            document.getElementById('txtImportReading').value = "";
+            document.getElementById('txtExportReading').value = "";
+            document.getElementById('txtExportRatioDisplay').innerText = "النسبة: 0.00 %";
+            document.getElementById('badgeMeter').classList.add('hidden');
+            document.getElementById('badgeCt').classList.add('hidden');
+            document.getElementById('badgeImport').classList.add('hidden');
+            document.getElementById('badgeExport').classList.add('hidden');
+            autoCheckAccount();
+        }
+
+        function renderFinalTable() {
+            const tbody = document.getElementById('finalTableBody');
+            document.getElementById('tableCountBadge').innerText = `${finalizedCasesList.length} حالات`;
+
+            let matchedCount = 0;
+            let exportActiveCount = 0;
+
+            if (finalizedCasesList.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="12" class="p-6 text-center text-slate-400 font-sans">لا توجد حالات مضافة بعد.</td></tr>`;
+                document.getElementById('cntTotal').innerText = "0";
+                document.getElementById('cntMatched').innerText = "0";
+                document.getElementById('cntExportActive').innerText = "0";
+                return;
+            }
+
+            tbody.innerHTML = finalizedCasesList.map((item, index) => {
+                const isFullyMatched = (item.meterMatch === "مطابق" && item.mfMatch === "مطابق");
+                if (isFullyMatched) matchedCount++;
+                if (parseFloat(item.exportReading) > 0) exportActiveCount++;
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="p-2.5 font-bold text-sec-blue">${item.account}</td>
+                        <td class="p-2.5 font-bold text-slate-800">${item.fieldMeter}</td>
+                        <td class="p-2.5 text-slate-600">${item.sysMeter}</td>
+                        <td class="p-2.5">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.meterMatch === 'مطابق' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                                ${item.meterMatch}
+                            </span>
+                        </td>
+                        <td class="p-2.5 font-bold text-slate-700">${item.primary}</td>
+                        <td class="p-2.5 font-bold text-emerald-600">${item.fieldMf}</td>
+                        <td class="p-2.5 font-bold text-slate-700">${item.sysMf}</td>
+                        <td class="p-2.5">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.mfMatch === 'مطابق' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                                ${item.mfMatch}
+                            </span>
+                        </td>
+                        <td class="p-2.5 font-bold text-emerald-600">${item.importReading}</td>
+                        <td class="p-2.5 font-bold text-sky-600">${item.exportReading}</td>
+                        <td class="p-2.5 font-bold text-slate-800">${item.exportRatio}</td>
+                        <td class="p-2.5">
+                            <button onclick="deleteCase(${index})" class="text-slate-400 hover:text-red-600 p-1">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            document.getElementById('cntTotal').innerText = finalizedCasesList.length;
+            document.getElementById('cntMatched').innerText = matchedCount;
+            document.getElementById('cntExportActive').innerText = exportActiveCount;
+        }
+
+        function deleteCase(index) {
+            finalizedCasesList.splice(index, 1);
+            renderFinalTable();
+        }
+
+        function exportFinalReport() {
+            if (finalizedCasesList.length === 0) {
+                alert("لا توجد بيانات لتصديرها.");
+                return;
+            }
+
+            const exportData = finalizedCasesList.map((item, idx) => ({
+                "م": idx + 1,
+                "Installation": item.account,
+                "رقم العداد بالصور": item.fieldMeter,
+                "رقم العداد بشيت الإكسيل": item.sysMeter,
+                "نتيجة تطابق العداد": item.meterMatch,
+                "Primary": item.primary,
+                "Secondary": "5",
+                "معامل الضرب الميداني (MF)": item.fieldMf,
+                "معامل الضرب بشيت الإكسيل (m_F)": item.sysMf,
+                "نتيجة تطابق المعامل": item.mfMatch,
+                "قراءة الاستهلاك (1.8.0)": item.importReading,
+                "قراءة التصدير (2.8.0)": item.exportReading,
+                "نسبة التصدير Export %": item.exportRatio
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "تقرير الفحص والمطابقة الشامل");
+            XLSX.writeFile(wb, `SEC_Comprehensive_Report_${Date.now()}.xlsx`);
+        }
+    </script>
+</body>
+</html>
